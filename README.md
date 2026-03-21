@@ -9,7 +9,6 @@ A chaotic Chrome extension that spawns random frogs all over your screen every t
 ```
 FrogInvasion/
 ├── manifest.json       # Extension config (Manifest V3)
-├── background.js       # Service worker — manages tab switching
 ├── content.js          # Injected into every page — handles frogs
 ├── popup.html          # Toolbar button UI
 ├── popup.js            # Toolbar button logic
@@ -36,7 +35,7 @@ FrogInvasion/
 
 ---
 
-## 🎮 How to Use
+## 🎮 Controls
 
 | Action | How |
 |---|---|
@@ -49,52 +48,59 @@ FrogInvasion/
 ## ⚙️ How It Works
 
 ### Starting
-Clicking the extension icon in the toolbar triggers `popup.js`, which:
-- Sets `enabled: true` in `chrome.storage.local`
-- Injects `content.js` into all currently open tabs instantly
-- Sends a `__frog_enable__` message to each tab via `window.postMessage`
-- No page refresh needed
+Clicking the extension icon triggers `popup.js`, which:
+- Sets `frogEnabled: true` in `chrome.storage.local` (shared across all tabs and all websites)
+- Dispatches a `__frog_enable__` event to the active tab so frogs start instantly without a refresh
+
+### Switching Tabs
+Every tab already has `content.js` running automatically via `content_scripts`. When you switch to any tab, `content.js` reads `chrome.storage.local` on page load and auto-enables if frogs are active. This is why it works across different websites — `chrome.storage.local` is global to the extension, not tied to any single origin.
 
 ### Spawning Frogs
-Each click on a page spawns one frog at a **completely random position** on screen (not where you clicked). Each frog has:
+Each click spawns exactly **one frog** at a completely random position on screen. Each frog has:
 - Random image (1 of 8 frog PNGs)
 - Random size (150–230px)
 - Random rotation (0–359°)
 - Smooth bounce-in animation
 
-### Switching Tabs
-`background.js` listens for `chrome.tabs.onActivated` (tab switch) and `chrome.tabs.onUpdated` (page load). When frogs are enabled, it automatically re-injects and re-enables frogs on the new tab — no refresh needed.
-
 ### Stopping
 Pressing `Shift + F` on any tab:
+- Sets `frogEnabled: false` in `chrome.storage.local`
 - Clears all frogs from the current page
-- Sets `localStorage` flag to `false`
-- Stops spawning
+- Stops all spawning
 
-### Persistence
-The enabled state is stored in both `chrome.storage.local` (for the background service worker) and `localStorage` (for the page itself). This avoids the "Extension context invalidated" error that occurs when using `chrome.storage` listeners inside content scripts.
+---
+
+## 🏗️ Architecture
+
+```
+popup.js
+  └── sets chrome.storage.local { frogEnabled: true }
+  └── dispatches __frog_enable__ event to active tab
+
+content.js (runs on every tab automatically)
+  └── on load: reads chrome.storage.local to auto-start if enabled
+  └── listens for __frog_enable__ event from popup
+  └── listens for click → spawns one frog
+  └── listens for Shift+F → disables and clears all frogs
+```
+
+No background service worker needed — `chrome.storage.local` handles all cross-tab state.
 
 ---
 
 ## 🐛 Troubleshooting
 
 **Frogs not appearing after clicking the icon?**
-- Make sure all 8 frog PNG files are inside the folder
-- Go to `chrome://extensions` → click the refresh icon on Frog Invasion
+- Make sure all 8 PNG files are inside the folder
+- Go to `chrome://extensions` → **Remove** the extension → **Load unpacked** again (don't just refresh)
 - Open a fresh tab and try again
 
-**Seeing "Extension context invalidated" errors?**
-- This happens when Chrome reloads the extension while a tab is open
-- Fully remove the extension and reload it via **Load unpacked**
-- Open a fresh tab — the errors are from the old cached script, not the new one
+**Extension not working after updating files?**
+- Always do a full remove + reload, not just the refresh button
+- Old injected script instances can linger in memory until the tab is closed
 
-**Extension not working on some sites?**
-- Some pages (like `chrome://` pages or the Chrome Web Store) block extensions entirely — this is a Chrome restriction and cannot be bypassed
-- Other errors in the console (WebSocket failures, MetaMask logs) are unrelated to Frog Invasion
-
-**Frogs disappear when switching tabs?**
-- Make sure you did a full clean reload (remove + re-add, not just refresh)
-- The background service worker needs to be active — check `chrome://extensions` for any errors on the extension card
+**Extension not working on some pages?**
+- `chrome://` pages, the Chrome Web Store, and browser system pages block all extensions — this is a Chrome restriction and cannot be bypassed
 
 ---
 
@@ -102,16 +108,16 @@ The enabled state is stored in both `chrome.storage.local` (for the background s
 
 | Permission | Why |
 |---|---|
-| `scripting` | To inject `content.js` into tabs on demand |
-| `activeTab` | To access the currently active tab |
-| `storage` | To persist the enabled/disabled state |
-| `tabs` | To listen for tab switches and re-enable frogs |
+| `storage` | Stores the enabled/disabled state globally across all tabs |
+| `tabs` | Queries the active tab to send the enable signal on popup click |
+| `scripting` | Injects the enable event into the active tab from the popup |
 
 ---
 
 ## 📝 Notes
 
-- Frogs are fixed-position DOM elements — they sit above page content using `z-index: 2147483646`
-- Frogs do not interfere with page interactions (`pointer-events: none`)
-- The extension is OFF by default — it only activates when you click the toolbar icon
-- Each new tab automatically gets frogs injected when the extension is active
+- Frogs are fixed-position DOM elements sitting above page content (`z-index: 2147483646`)
+- Frogs do not block any page interactions (`pointer-events: none`)
+- The extension is **OFF by default** — only activates when you click the toolbar icon
+- Frogs on one tab will disappear when you navigate away — they are DOM elements tied to that page
+- Each tab gets its own fresh set of frogs when you click on it
