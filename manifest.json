@@ -1,12 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Frog Invasion",
-  "version": "8.0",
+  "version": "10.0",
   "description": "Click the extension icon to start. Press Shift+F to stop.",
-  "permissions": ["scripting", "activeTab", "storage", "tabs"],
-  "background": {
-    "service_worker": "background.js"
-  },
+  "permissions": ["storage", "tabs", "scripting"],
   "action": {
     "default_popup": "popup.html",
     "default_title": "Frog Invasion"
@@ -21,14 +18,8 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "frog1.png",
-        "frog2.png",
-        "frog3.png",
-        "frog4.png",
-        "frog5.png",
-        "frog6.png",
-        "frog7.png",
-        "frog8.png"
+        "frog1.png","frog2.png","frog3.png","frog4.png",
+        "frog5.png","frog6.png","frog7.png","frog8.png"
       ],
       "matches": ["<all_urls>"]
     }

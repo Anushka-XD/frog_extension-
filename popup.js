@@ -1,18 +1,16 @@
-// Enable globally and inject into all open tabs instantly
-chrome.storage.local.set({ enabled: true }, () => {
-  chrome.tabs.query({}, (tabs) => {
-    tabs.forEach(tab => {
-      if (!tab.url || tab.url.startsWith('chrome') || tab.url.startsWith('about')) return;
-      chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        files: ['content.js']
-      }).then(() => {
-        chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: () => window.postMessage('__frog_enable__', '*')
-        });
-      }).catch(() => {});
-    });
+// Write enabled flag to chrome.storage so background can relay it,
+// then inject into the active tab immediately
+chrome.storage.local.set({ frogEnabled: true }, () => {
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tab = tabs[0];
+    if (!tab || !tab.id) { window.close(); return; }
+    chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        localStorage.setItem('__frog_enabled__', '1');
+        // Signal the already-running content script
+        window.dispatchEvent(new CustomEvent('__frog_enable__'));
+      }
+    }).catch(() => {}).finally(() => window.close());
   });
-  window.close();
 });

@@ -1,60 +1,56 @@
 (function () {
   'use strict';
 
-  if (window.__frogInvasionInitialized) {
-    window.__frogInvasionSpawning = true;
-    return;
-  }
+  // ── Single instance guard ─────────────────────────────────
+  if (window.__frogInvasion) return;
+  window.__frogInvasion = true;
 
-  window.__frogInvasionInitialized = true;
-  window.__frogInvasionSpawning = false;
+  let spawning = false;
 
-  /* ── Frog URLs (grabbed once safely) ───────────────────── */
+  // ── Frog URLs (grabbed once safely) ──────────────────────
   let FROG_URLS = [];
   try {
     FROG_URLS = Array.from({ length: 8 }, (_, i) =>
       chrome.runtime.getURL(`frog${i + 1}.png`)
     );
-  } catch (e) {}
+  } catch (_) {}
 
   function randomFrogUrl() {
     return FROG_URLS[Math.floor(Math.random() * FROG_URLS.length)];
   }
 
-  /* ── Inject styles once ─────────────────────────────────── */
+  // ── Styles ────────────────────────────────────────────────
   if (!document.getElementById('__frog_styles__')) {
-    const style = document.createElement('style');
-    style.id = '__frog_styles__';
-    style.textContent = `
+    const s = document.createElement('style');
+    s.id = '__frog_styles__';
+    s.textContent = `
       @keyframes frogBounceIn {
-        0%   { opacity: 1; transform: scale(0.2) rotate(var(--rot)); }
-        55%  { opacity: 1; transform: scale(1.15) rotate(var(--rot)); }
-        75%  { opacity: 1; transform: scale(0.92) rotate(var(--rot)); }
-        100% { opacity: 1; transform: scale(1) rotate(var(--rot)); }
+        0%   { transform: scale(0.2) rotate(var(--rot)); }
+        55%  { transform: scale(1.15) rotate(var(--rot)); }
+        75%  { transform: scale(0.92) rotate(var(--rot)); }
+        100% { transform: scale(1) rotate(var(--rot)); }
       }
-      .frog-invasion-img {
+      .frog-img {
         position: fixed;
         pointer-events: none;
         user-select: none;
         z-index: 2147483646;
         opacity: 1;
-        animation: frogBounceIn 0.4s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+        animation: frogBounceIn 0.4s cubic-bezier(0.22,0.61,0.36,1) forwards;
       }
     `;
-    document.documentElement.appendChild(style);
+    document.documentElement.appendChild(s);
   }
 
-  /* ── Spawn a frog ───────────────────────────────────────── */
+  // ── Spawn ONE frog ────────────────────────────────────────
   function spawnFrog() {
-    if (!window.__frogInvasionSpawning || !FROG_URLS.length) return;
-
+    if (!spawning || !FROG_URLS.length) return;
     const size = Math.floor(Math.random() * 81) + 150;
     const rot  = Math.floor(Math.random() * 360);
     const left = Math.floor(Math.random() * Math.max(window.innerWidth  - size, 1));
     const top  = Math.floor(Math.random() * Math.max(window.innerHeight - size, 1));
-
-    const img = document.createElement('img');
-    img.className  = 'frog-invasion-img';
+    const img  = document.createElement('img');
+    img.className  = 'frog-img';
     img.src        = randomFrogUrl();
     img.width      = size;
     img.height     = size;
@@ -64,47 +60,49 @@
     document.documentElement.appendChild(img);
   }
 
-  /* ── Clear all frogs ────────────────────────────────────── */
-  function clearAllFrogs() {
-    document.querySelectorAll('.frog-invasion-img').forEach(el => el.remove());
+  function clearFrogs() {
+    document.querySelectorAll('.frog-img').forEach(el => el.remove());
   }
 
-  /* ── Enable ─────────────────────────────────────────────── */
+  // ── Enable / Disable ──────────────────────────────────────
   function enable() {
-    window.__frogInvasionSpawning = true;
-    localStorage.setItem('__frog_invasion_enabled__', 'true');
+    spawning = true;
+    localStorage.setItem('__frog_enabled__', '1');
   }
 
-  /* ── Disable ────────────────────────────────────────────── */
   function disable() {
-    window.__frogInvasionSpawning = false;
-    clearAllFrogs();
-    localStorage.setItem('__frog_invasion_enabled__', 'false');
+    spawning = false;
+    clearFrogs();
+    localStorage.setItem('__frog_enabled__', '0');
+    try { chrome.storage.local.set({ frogEnabled: false }); } catch (_) {}
   }
 
-  /* ── Click → spawn ──────────────────────────────────────── */
+  // ── Click → ONE frog ─────────────────────────────────────
   document.addEventListener('click', () => {
-    if (!window.__frogInvasionSpawning) return;
-    requestAnimationFrame(() => spawnFrog());
+    if (!spawning) return;
+    requestAnimationFrame(spawnFrog);
   }, true);
 
-  /* ── Shift+F → stop ─────────────────────────────────────── */
+  // ── Shift+F → stop completely ─────────────────────────────
   document.addEventListener('keydown', (e) => {
     if (e.key === 'F' && e.shiftKey && !e.ctrlKey && !e.altKey) {
       disable();
     }
   }, true);
 
-  /* ── Listen for enable/disable messages from background ─── */
-  window.addEventListener('message', (e) => {
-    if (e.source !== window) return;
-    if (e.data === '__frog_enable__')  enable();
-    if (e.data === '__frog_disable__') disable();
-  });
+  // ── Listen for enable event from popup ────────────────────
+  window.addEventListener('__frog_enable__', enable);
 
-  /* ── On page load: check localStorage ──────────────────── */
-  if (localStorage.getItem('__frog_invasion_enabled__') === 'true') {
-    enable();
+  // ── Auto-start: check localStorage on every page load ────
+  // localStorage is per-origin but this runs on ALL urls,
+  // so we use chrome.storage as the cross-origin source of truth
+  try {
+    chrome.storage.local.get('frogEnabled', (data) => {
+      if (data.frogEnabled) enable();
+    });
+  } catch (_) {
+    // fallback to localStorage if chrome API is unavailable
+    if (localStorage.getItem('__frog_enabled__') === '1') enable();
   }
 
 })();
